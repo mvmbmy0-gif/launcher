@@ -4,6 +4,13 @@
 #include <Wire.h>
 #include <interface.h>
 
+#if __has_include("hal/bright/bright.h")
+#include "hal/bright/bright.h"
+#define USE_HAL_BRIGHT 1
+#else
+#define USE_HAL_BRIGHT 0
+#endif
+
 #ifndef HR2046_CS
 #define HR2046_CS 21
 #endif
@@ -55,13 +62,11 @@ static uint16_t hr2046Transfer(uint8_t cmd) {
 }
 
 static bool hr2046ReadRaw(int32_t &rx, int32_t &ry) {
-    // Wait/check pressure first
     uint16_t z1 = hr2046Transfer(0xB1);
     uint16_t z2 = hr2046Transfer(0xC1);
     int32_t z = (int32_t)z1 + 2048 - (int32_t)z2;
     if (z < HR2046_Z_MIN || z > HR2046_Z_MAX) return false;
 
-    // Discard 2 initial bounce samples
     (void)hr2046Transfer(0xD0);
     (void)hr2046Transfer(0x90);
     (void)hr2046Transfer(0xD0);
@@ -76,7 +81,6 @@ static bool hr2046ReadRaw(int32_t &rx, int32_t &ry) {
     rx = sumX / samples;
     ry = sumY / samples;
 
-    // Re-check pressure to avoid lift-off glitches
     z1 = hr2046Transfer(0xB0);
     if (z1 < HR2046_Z_MIN) return false;
     return true;
@@ -117,8 +121,13 @@ void _setup_gpio() {
 ** Description:   second stage gpio setup to make a few functions work
 ***************************************************************************************/
 void _post_setup_gpio() {
+#if USE_HAL_BRIGHT
     hal_bright_attach(TFT_BL);
     hal_bright_set(TFT_BL, bright);
+#else
+    pinMode(TFT_BL, OUTPUT);
+    digitalWrite(TFT_BL, bright > 0 ? HIGH : LOW);
+#endif
     hr2046LoadCal();
     launcherConsolePrintf("%s\n", String("HR2046 Touch Ready").c_str());
 }
@@ -142,7 +151,15 @@ int getBattery() { return 0; }
 ** location: settings.cpp
 ** set brightness value
 **********************************************************************/
-void _setBrightness(uint8_t brightval) { hal_bright_set(TFT_BL, brightval); }
+void _setBrightness(uint8_t brightval) {
+#if USE_HAL_BRIGHT
+    hal_bright_set(TFT_BL, brightval);
+#else
+    uint32_t duty = (uint32_t)brightval * 255 / 100;
+    if (duty > 255) duty = 255;
+    analogWrite(TFT_BL, duty);
+#endif
+}
 
 /*********************************************************************
 ** Function: InputHandler
