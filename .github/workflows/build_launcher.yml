@@ -1,0 +1,60 @@
+name: Build Launcher (ESP32-S3 ILI9488 + HR2046)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+    paths:
+      - "boards/**"
+      - ".github/workflows/build_launcher.yml"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout custom board overlay
+        uses: actions/checkout@v4
+        with:
+          path: overlay
+
+      - name: Clone bmorcelli/Launcher
+        run: |
+          git clone --depth 1 --recurse-submodules https://github.com/bmorcelli/Launcher.git launcher_src
+          rm -rf launcher_src/boards/esp32s3-ili9488-hr2046
+          cp -r overlay/boards/esp32s3-ili9488-hr2046 launcher_src/boards/esp32s3-ili9488-hr2046
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Cache PlatformIO
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/pip
+            ~/.platformio/.cache
+          key: ${{ runner.os }}-pio-${{ hashFiles('launcher_src/platformio.ini', 'launcher_src/boards/esp32s3-ili9488-hr2046/platformio.ini') }}
+          restore-keys: |
+            ${{ runner.os }}-pio-
+
+      - name: Install PlatformIO
+        run: pip install --upgrade platformio
+
+      - name: Build esp32s3-ili9488-hr2046
+        working-directory: launcher_src
+        run: pio run -e esp32s3-ili9488-hr2046
+
+      - name: Prepare binaries
+        run: |
+          mkdir -p dist
+          cp launcher_src/.pio/build/esp32s3-ili9488-hr2046/firmware.bin dist/Launcher-esp32s3-ili9488.bin
+          cp launcher_src/.pio/build/esp32s3-ili9488-hr2046/bootloader.bin dist/bootloader.bin
+          cp launcher_src/.pio/build/esp32s3-ili9488-hr2046/partitions.bin dist/partitions.bin
+          ls -lh dist/
+
+      - name: Upload firmware artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Launcher-esp32s3-ili9488
+          path: dist/*
